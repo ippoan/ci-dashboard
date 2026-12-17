@@ -190,6 +190,13 @@
         {
           "binding": "AUTH_WORKER",
           "service": "auth-worker-staging"
+        },
+        // GitHub Actions の run の動きを MCP events (github-mcp-rs = 本番の auth-worker) へ知らせる RPC。
+        // AUTH_WORKER (staging) とは別。src/run-events.ts
+        {
+          "binding": "AUTH_EVENTS",
+          "service": "auth-worker",
+          "entrypoint": "InternalEntrypoint"
         }
       ],
       "r2_buckets": [

@@ -97,6 +97,12 @@ export interface Env extends AuthClientWorkerEnv {
   AUTH_WORKER_ORIGIN?: string;
   /** auth-worker への Service Binding (`/mcp/introspect` 呼び出し用、Refs #500)。 */
   AUTH_WORKER: Fetcher;
+  /**
+   * 本番の auth-worker の RPC (`entrypoint = "InternalEntrypoint"`)。GitHub Actions の run の動きを
+   * MCP events (`github.workflow_run`) へ知らせる (`run-events.ts`)。wrangler.jsonc の env.staging だけに在る
+   * (この repo は staging が実運用)。無ければ知らせない
+   */
+  AUTH_EVENTS?: import("./run-events").AuthEvents;
   WEBHOOK_SECRET: SecretsStoreSecret;
   CI_HUB: DurableObjectNamespace;
   /** Release Wave 機構の hub DO。Refs #137。 */
