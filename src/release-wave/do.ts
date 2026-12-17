@@ -31,6 +31,12 @@ import type {
 import { decideDispatches, dispatchAll } from "./dispatch";
 import { computeWaveCompatibility } from "./compat";
 import type { AutoFlipArmRecord } from "./auto-flip";
+import {
+  advancePendingUnit,
+  type PendingUnitInput,
+  type PendingUnitState,
+} from "./pending-events";
+import type { ReleasePendingNotice } from "../run-events";
 
 // ----------------------------------------------------------------------------
 // Storage keys
@@ -48,6 +54,9 @@ const AUTO_FLIP_ARM_KEY = "auto-flip:arm";
 
 /** flip dispatch の claim 表 (claim key → claimed_at ms、Refs #509)。 */
 const FLIP_CLAIMS_KEY = "flip-claims";
+
+/** 切り替え待ちの単位 (repo, worker) ごとの前回の状態 (Refs #528)。 */
+const PENDING_UNIT_PREFIX = "pending-unit::";
 
 /** flip claim の有効期間。「flip 済み」の信号である pending-release の KV delete が
  *  edge で stale に読める窓 (最大 60s) と、inline flip と queue sweep の着地のずれを
@@ -448,6 +457,25 @@ export class ReleaseWaveHub extends DurableObject<Env> {
       if (nowMs - at < FLIP_CLAIM_TTL_MS) live[k] = at;
     }
     return live;
+  }
+
+  // ============ 切り替え待ちの増減 (Refs #528) ======================
+  //
+  // 単位 (repo, worker) ごとに pending-release:: / traffic:: の最後の権威版と行を持ち、
+  // 書いた側を差し替えて増えた・消えた行を返す。get→put の間に外部 I/O を await しない
+  // (claimFlips と同じく直列化を input gate に頼る)。
+
+  /** 単位の状態を進め、増えた・消えた行を返す。初めての単位は保存だけで [] を返す。 */
+  async applyPendingUnit(
+    unitKey: string,
+    known: PendingUnitInput,
+    fallback: PendingUnitInput,
+  ): Promise<ReleasePendingNotice[]> {
+    const key = PENDING_UNIT_PREFIX + unitKey;
+    const prev = await this.ctx.storage.get<PendingUnitState>(key);
+    const { state, notices } = advancePendingUnit(prev, known, fallback);
+    await this.ctx.storage.put(key, state);
+    return notices;
   }
 
   // ============ private helpers ====================================

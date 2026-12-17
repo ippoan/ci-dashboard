@@ -34,6 +34,7 @@ import {
   flipClaimKey,
   type PendingSource,
 } from "./pending-release";
+import { notifyPendingUnit } from "./pending-events";
 import {
   getTraffic,
   listTrafficForReposPerWorker,
@@ -516,6 +517,7 @@ export async function pendingFlipCore(
   // 着火できたら record を消す (optimistic)。着火失敗時は上で return 済みなので
   // record は残り、operator が再試行できる。
   await clearPendingRelease(env.COMPAT_KV, r, w);
+  await notifyPendingUnit(env, r, w, { pending: null });
   return { ok: true, repo: r, tag: record.tag, version_id: record.version_id };
 }
 
@@ -727,6 +729,7 @@ export async function pendingFlipAllCore(
     // 対象は必ず pending-release:: 由来 = traffic:: 由来 promotable は untagged で
     // 上の !u.tag filter で除外済み。source 問わず消して stale を残さない)。
     await clearPendingRelease(env.COMPAT_KV, u.repo, u.worker_name);
+    await notifyPendingUnit(env, u.repo, u.worker_name, { pending: null });
   }
 
   if (items.length === 0) {
@@ -918,13 +921,14 @@ export async function handleReleaseWaveFlipGroupRollback(
     }
     // rollback で flip 対象 version は再び no-traffic に戻るので、Pending releases
     // に再登録して再 flip できるようにする (Refs ippoan/ci-dashboard#237)。
-    await recordPendingRelease(env.COMPAT_KV, {
+    const restored = await recordPendingRelease(env.COMPAT_KV, {
       repo: item.repo,
       worker_name: item.worker_name,
       version_id: item.flipped_version_id,
       tag: item.flipped_tag,
       now: new Date().toISOString(),
     });
+    await notifyPendingUnit(env, restored.repo, restored.worker_name, { pending: restored });
     // rollback した repo を group から除く。残りが無ければ group ごと消す。
     const remaining = group.items.filter((it) => it.repo !== repoFilter);
     if (remaining.length === 0) {
@@ -974,13 +978,14 @@ export async function handleReleaseWaveFlipGroupRollback(
   for (let i = 0; i < rollbackable.length; i++) {
     if (!results[i]?.ok) continue;
     const it = rollbackable[i]!;
-    await recordPendingRelease(env.COMPAT_KV, {
+    const restored = await recordPendingRelease(env.COMPAT_KV, {
       repo: it.repo,
       worker_name: it.worker_name,
       version_id: it.flipped_version_id,
       tag: it.flipped_tag,
       now,
     });
+    await notifyPendingUnit(env, restored.repo, restored.worker_name, { pending: restored });
   }
 
   await clearFlipGroup(env.COMPAT_KV);
@@ -1089,6 +1094,7 @@ export async function handleReleaseWaveTrafficRollback(
   // が当該 version を active として更新するので、stale pending を残さない。
   if (fromPending) {
     await clearPendingRelease(env.COMPAT_KV, repo, workerName);
+    await notifyPendingUnit(env, repo, workerName, { pending: null });
   }
   return redirectToList();
 }

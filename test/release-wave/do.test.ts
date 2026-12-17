@@ -71,6 +71,28 @@ describe("ReleaseWaveHub flip claims (Refs #509)", () => {
   });
 });
 
+describe("ReleaseWaveHub.applyPendingUnit (Refs #528)", () => {
+  const rec = {
+    schema_version: 1 as const,
+    repo: "ippoan/example",
+    version_id: "v-new",
+    tag: "v0.0.2",
+    preview_url: null,
+    uploaded_at: "2026-12-17T00:00:00.000Z",
+  };
+
+  it("初めての単位は保存だけ、次から増減を返す", async () => {
+    const hub = freshHub();
+    await runInDurableObject(hub, async (i) => {
+      expect(await i.applyPendingUnit("ippoan/example::", { pending: null }, { traffic: null })).toEqual([]);
+      const added = await i.applyPendingUnit("ippoan/example::", { pending: rec }, {});
+      expect(added.map((n) => [n.change, n.version_id])).toEqual([["added", "v-new"]]);
+      const cleared = await i.applyPendingUnit("ippoan/example::", { pending: null }, {});
+      expect(cleared.map((n) => [n.change, n.version_id])).toEqual([["cleared", "v-new"]]);
+    });
+  });
+});
+
 describe("ReleaseWaveHub.start", () => {
   it("creates a new wave", async () => {
     const hub = freshHub();
