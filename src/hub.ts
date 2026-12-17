@@ -1,3 +1,4 @@
+import { runTransitionNotice, sendRunNotice } from "./run-events";
 import { DurableObject } from "cloudflare:workers";
 import type { CIStatus, JobStatus } from "./webhook";
 import type { Env } from "./index";
@@ -967,6 +968,8 @@ export class CIDashboardHub extends DurableObject<Env> {
   }): Promise<void> {
     const { run, repo } = payload;
     const existing = this.cache.get(run.id);
+    // MCP events (`run-events.ts`): 更新前の状態。状態が変わった瞬間だけ auth-worker へ知らせる
+    const prevStatus = existing?.status;
 
     let status: CIStatus;
     if (existing) {
@@ -998,6 +1001,8 @@ export class CIDashboardHub extends DurableObject<Env> {
     }
 
     this.cache.set(run.id, status);
+    const notice = runTransitionNotice(prevStatus, status);
+    if (notice) this.ctx.waitUntil(sendRunNotice(this.env.AUTH_EVENTS, notice));
     // KV write is fire-and-forget for speed; cache is source of truth
     this.ctx.waitUntil(
       this.env.CI_STATUS.put(`run:${run.id}`, JSON.stringify(status), {
