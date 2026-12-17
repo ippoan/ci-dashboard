@@ -27,6 +27,7 @@ export interface WorkflowRunNotice {
 /** auth-worker の `InternalEntrypoint` のうち、ここで使う口だけ。 */
 export interface AuthEvents {
   notifyWorkflowRun(notice: WorkflowRunNotice): Promise<unknown>;
+  notifyReleasePending(notice: ReleasePendingNotice): Promise<unknown>;
 }
 
 /**
@@ -61,5 +62,33 @@ export async function sendRunNotice(binding: AuthEvents | undefined, notice: Wor
     await binding.notifyWorkflowRun(notice);
   } catch (e) {
     console.warn(`[run-events] notifyWorkflowRun failed run=${notice.run_id}`, e);
+  }
+}
+
+/**
+ * Release Wave の切り替え待ち (pending flip) の行が増えた・消えたことの知らせ
+ * (`release.pending_flip`)。差分の計算は src/release-wave/pending-events.ts。
+ */
+export interface ReleasePendingNotice {
+  repo: string;
+  change: "added" | "cleared";
+  tag?: string;
+  version_id?: string;
+  worker_name?: string;
+  pending_source?: string;
+  uploaded_at?: string;
+  preview_url?: string;
+}
+
+/** 失敗しても投げない (release の報告・flip を止めない)。 */
+export async function sendReleasePendingNotice(
+  binding: AuthEvents | undefined,
+  notice: ReleasePendingNotice,
+): Promise<void> {
+  if (!binding) return;
+  try {
+    await binding.notifyReleasePending(notice);
+  } catch (e) {
+    console.warn(`[run-events] notifyReleasePending failed repo=${notice.repo}`, e);
   }
 }

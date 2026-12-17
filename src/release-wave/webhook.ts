@@ -29,6 +29,7 @@ import {
   computeCompatibility,
 } from "./compat";
 import { recordPendingRelease } from "./pending-release";
+import { notifyPendingUnit } from "./pending-events";
 import {
   enqueueAutoFlipFlip,
   scheduleAutoFlipRecheck,
@@ -429,6 +430,9 @@ export async function handlePendingReleaseWebhook(
     staged_image: stagedImage,
     now: new Date().toISOString(),
   });
+  // 切り替え待ちに載った → MCP events (Refs #528)。下の auto-flip が消す前に送り、
+  // added → cleared の順にする。
+  await notifyPendingUnit(env, record.repo, record.worker_name, { pending: record });
 
   // staged_image (= flip 前の no-traffic production image) が渡された場合、その
   // image を **未 test の consumer に flip 前 retest として fan-out** する
@@ -624,6 +628,8 @@ export async function handleTrafficReportWebhook(
     })),
     now: new Date().toISOString(),
   });
+  // 0% の version が増えた・100% になった → 切り替え待ちの増減を MCP events へ (Refs #528)。
+  await notifyPendingUnit(env, record.repo, record.worker_name, { traffic: record });
   // Traffic (version split) / Current (live) が変わった → live 更新。
   await broadcastChange(env);
   return jsonResponse(200, { ok: true, record });
