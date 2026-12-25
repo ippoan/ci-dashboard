@@ -809,7 +809,7 @@ describe("webhook flip-notice → Discord (Refs #531)", () => {
     const [url, init] = fetchSpy.mock.calls[0]!;
     expect(url).toBe(HOOK);
     const embed = JSON.parse(init!.body as string).embeds[0];
-    expect(embed.title).toBe("ippoan/alc-app 🚀 v0.0.1017 を本番に切り替え");
+    expect(embed.title).toBe("🚀 release: alc-app v0.0.1017");
     expect(embed.url).toBe(RUN_URL);
     expect(embed.description).toContain("/ippoan/alc-app/releases/tag/v0.0.1017");
     expect(embed.color).toBe(COLOR_FLIPPED);
