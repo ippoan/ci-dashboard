@@ -41,6 +41,8 @@ export const COLOR_CLOSED = 0xb23b3b; // 赤
 // 「エラー」を明確に示す。PR close (`COLOR_CLOSED = 0xb23b3b`、暗赤) と
 // hue は近いが彩度が高いので並べた時に区別できる。
 export const COLOR_CI_FAILED = 0xed4245;
+// Release Wave の flip 成功用 (Refs #531)。Discord の標準 success 色。
+export const COLOR_FLIPPED = 0x57f287;
 
 export interface PrClosedEmbedInput {
   /** GitHub repository full name (`owner/name`). */
@@ -314,5 +316,53 @@ export async function notifyDiscordCiFailed(
     hub, kv, botToken, buildCiFailedEmbed(input),
     "discord-ci-failed-notify-failed",
     { repo: input.repo, workflow: input.workflow, runId: input.runId },
+  );
+}
+
+export interface FlippedEmbedInput {
+  /** GitHub repository full name (`owner/name`). */
+  repo: string;
+  /** 100% に切り替えた release tag。 */
+  tag: string;
+  /** monorepo unit の worker 名 (単一 worker の repo では無し)。 */
+  workerName?: string | null;
+  /** flip を実行した Actions run (embed link target)。 */
+  runUrl: string;
+  /** ISO timestamp。 */
+  flippedAt: string;
+}
+
+/** Release Wave の flip 成功 embed (Refs #531)。 */
+export function buildFlippedEmbed(input: FlippedEmbedInput): DiscordWebhookPayload {
+  return {
+    embeds: [{
+      title: `${input.repo} 🚀 ${input.tag} を本番に切り替え`,
+      url: input.runUrl,
+      description: `[${input.tag} の変更内容](https://github.com/${input.repo}/releases/tag/${input.tag})`,
+      color: COLOR_FLIPPED,
+      fields: [
+        { name: "repo", value: input.repo, inline: true },
+        { name: "tag", value: input.tag, inline: true },
+        ...(input.workerName
+          ? [{ name: "worker", value: input.workerName, inline: true }]
+          : []),
+      ],
+      timestamp: input.flippedAt,
+    }],
+  };
+}
+
+/** Release Wave の flip 成功通知のエントリポイント (Refs #531)。送信先と
+ *  404 lazy heal は PR close / CI fail と共通。 */
+export async function notifyDiscordFlipped(
+  hub: DurableObjectStub,
+  kv: KVNamespace | null,
+  botToken: string | null,
+  input: FlippedEmbedInput,
+): Promise<void> {
+  await sendDiscordPayload(
+    hub, kv, botToken, buildFlippedEmbed(input),
+    "discord-flipped-notify-failed",
+    { repo: input.repo, tag: input.tag },
   );
 }
