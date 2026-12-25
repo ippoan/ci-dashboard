@@ -336,7 +336,8 @@ export interface FlippedEmbedInput {
 export function buildFlippedEmbed(input: FlippedEmbedInput): DiscordWebhookPayload {
   return {
     embeds: [{
-      title: `${input.repo} 🚀 ${input.tag} を本番に切り替え`,
+      // PR の通知に埋もれないよう release を先頭に出す (org 込みの repo 名は field)。
+      title: `🚀 release: ${input.repo.split("/").pop()} ${input.tag}`,
       url: input.runUrl,
       description: `[${input.tag} の変更内容](https://github.com/${input.repo}/releases/tag/${input.tag})`,
       color: COLOR_FLIPPED,
