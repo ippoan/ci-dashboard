@@ -12,6 +12,7 @@
  *      (= release_wave_flip MCP tool 等価)
  *   POST /webhooks/release-wave/contract-applied   — migration deploy 後に呼ぶ
  *      (= release_wave_contract_applied MCP tool 等価)
+ *   POST /webhooks/release-wave/flip-notice        — flip 成功を Discord へ (Refs #531)
  *
  * 設計の親 issue: ippoan/ci-dashboard#137 Phase 3d + Phase 4
  */
@@ -37,6 +38,7 @@ import {
   scheduleContinuousAutoFlipRecheck,
 } from "./auto-flip";
 import { recordTraffic } from "./traffic";
+import { notifyDiscordFlipped } from "../discord";
 import { dispatchAll, decideBackendDeployRetestDispatches } from "./dispatch";
 import {
   recordBackendTraffic,
@@ -236,6 +238,48 @@ export async function handleFlipReportWebhook(
     worker_name: v.data.worker_name ?? null,
   })) as RpcResult<WaveState>;
   return rpcResultToResponse(result);
+}
+
+// ----------------------------------------------------------------------------
+// /webhooks/release-wave/flip-notice  (Discord 通知、Refs #531)
+// ----------------------------------------------------------------------------
+
+/**
+ * release-wave-handler が flip job の成功後に 1 回だけ打つ。Discord に流すだけで
+ * state は変えない。flip-report と分けているのは、あちらが wave 専用で、
+ * pending release の flip (現行の経路) では送られないため。
+ *
+ * body: { "repo", "tag", "run_url", "worker_name"? (monorepo unit) }
+ */
+const flipNoticeSchema = z.object({
+  repo: z.string().min(1),
+  tag: z.string().min(1),
+  run_url: z.string().url(),
+  worker_name: z.string().min(1).nullish(),
+});
+
+export async function handleFlipNoticeWebhook(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  const v = await validateAndAuth(request, env, flipNoticeSchema);
+  if (!v.ok) return v.response;
+  const botToken = env.DISCORD_BOT_TOKEN
+    ? await env.DISCORD_BOT_TOKEN.get().catch(() => null)
+    : null;
+  await notifyDiscordFlipped(
+    env.CI_HUB.get(env.CI_HUB.idFromName("singleton")),
+    env.CI_STATUS,
+    botToken,
+    {
+      repo: v.data.repo,
+      tag: v.data.tag,
+      workerName: v.data.worker_name ?? null,
+      runUrl: v.data.run_url,
+      flippedAt: new Date().toISOString(),
+    },
+  );
+  return jsonResponse(200, { ok: true });
 }
 
 // ----------------------------------------------------------------------------

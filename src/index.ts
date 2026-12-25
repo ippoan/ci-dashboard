@@ -40,6 +40,7 @@ import { bindingJwtMiddleware, type BindingJwtClaims } from "./mcp/auth";
 import {
   handleContractAppliedWebhook,
   handleFlipReportWebhook,
+  handleFlipNoticeWebhook,
   handleFrontendTestReportWebhook,
   handleBackendDeployReportWebhook,
   handleBackendCurrentImageWebhook,
@@ -491,6 +492,10 @@ app.post("/webhooks/release-wave/contract-applied", (c) =>
 );
 app.post("/webhooks/release-wave/flip-report", (c) =>
   handleFlipReportWebhook(c.req.raw, c.env),
+);
+// flip 成功を Discord に通知する (Refs #531)。
+app.post("/webhooks/release-wave/flip-notice", (c) =>
+  handleFlipNoticeWebhook(c.req.raw, c.env),
 );
 // Compatibility 突合 (frontend ↔ backend image)。frontend CI / backend deploy が
 // shared secret 付きで write する 2 endpoint。Refs #157 (Phase A) / #158。

@@ -14,6 +14,7 @@ import {
   COLOR_MERGED,
   COLOR_CLOSED,
   COLOR_CI_FAILED,
+  COLOR_FLIPPED,
 } from "../src/discord";
 import { CHANNEL_SETTINGS_KV_KEYS } from "../src/discord-heal";
 
@@ -768,5 +769,78 @@ describe("CIDashboardHub /discord-heal-record + /discord-heal-records (Refs #441
     const list = await after.json<unknown[]>();
     expect(list).toHaveLength(1);
     expect(list[0]).toEqual(rec);
+  });
+});
+
+describe("webhook flip-notice → Discord (Refs #531)", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  const HOOK = "https://discord.com/api/webhooks/abc/def";
+  const RUN_URL = "https://github.com/ippoan/alc-app/actions/runs/1";
+
+  async function postFlipNotice(
+    body: unknown, hub: DurableObjectStub, secret = "test-webhook-secret",
+  ): Promise<Response> {
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(
+      new Request("http://localhost/webhooks/release-wave/flip-notice", {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "X-Release-Wave-Webhook-Secret": secret },
+      }),
+      minimalEnv(hub),
+      ctx,
+    );
+    await waitOnExecutionContext(ctx);
+    return res;
+  }
+
+  function spyFetch(status = 204) {
+    return vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status }));
+  }
+
+  it("tag・run へのリンクを持つ embed を 1 件 POST する", async () => {
+    const fetchSpy = spyFetch();
+    const res = await postFlipNotice(
+      { repo: "ippoan/alc-app", tag: "v0.0.1017", run_url: RUN_URL }, makeMockHubStub(HOOK),
+    );
+    expect(res.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0]!;
+    expect(url).toBe(HOOK);
+    const embed = JSON.parse(init!.body as string).embeds[0];
+    expect(embed.title).toBe("ippoan/alc-app 🚀 v0.0.1017 を本番に切り替え");
+    expect(embed.url).toBe(RUN_URL);
+    expect(embed.description).toContain("/ippoan/alc-app/releases/tag/v0.0.1017");
+    expect(embed.color).toBe(COLOR_FLIPPED);
+    expect(embed.fields.map((f: { name: string }) => f.name)).toEqual(["repo", "tag"]);
+  });
+
+  it("monorepo unit は worker 名も出す", async () => {
+    const fetchSpy = spyFetch();
+    await postFlipNotice(
+      { repo: "ippoan/nuxt-notify", tag: "v1.0.0", run_url: RUN_URL, worker_name: "notify-realtime-bus" },
+      makeMockHubStub(HOOK),
+    );
+    const embed = JSON.parse(fetchSpy.mock.calls[0]![1]!.body as string).embeds[0];
+    expect(embed.fields).toContainEqual({ name: "worker", value: "notify-realtime-bus", inline: true });
+  });
+
+  it("Discord が失敗しても 200 を返す (flip の run を赤くしない)", async () => {
+    spyFetch(500);
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const res = await postFlipNotice(
+      { repo: "x/y", tag: "v1", run_url: RUN_URL }, makeMockHubStub(HOOK),
+    );
+    expect(res.status).toBe(200);
+    expect(logSpy.mock.calls.flat().join()).toContain("discord-flipped-notify-failed");
+  });
+
+  it("secret 不一致は 401、tag 無しは 400 で、どちらも送らない", async () => {
+    const fetchSpy = spyFetch();
+    const hub = makeMockHubStub(HOOK);
+    expect((await postFlipNotice({ repo: "x/y", tag: "v1", run_url: RUN_URL }, hub, "bad")).status).toBe(401);
+    expect((await postFlipNotice({ repo: "x/y", run_url: RUN_URL }, hub)).status).toBe(400);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
