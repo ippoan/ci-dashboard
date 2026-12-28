@@ -844,3 +844,51 @@ describe("webhook flip-notice → Discord (Refs #531)", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
+
+describe("webhook release → 社員アプリの公開の通知 (Refs #534)", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  const webhook = "https://discord.com/api/webhooks/abc/def";
+
+  async function sentFor(action: string, repo: string, tag: string): Promise<any[]> {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
+    const body = JSON.stringify({
+      action,
+      release: { id: 1, tag_name: tag, published_at: "2026-12-30T01:17:00Z" },
+      repository: { full_name: repo },
+    });
+    const ctx = createExecutionContext();
+    await worker.fetch(
+      new Request("http://localhost/webhook", {
+        method: "POST",
+        body,
+        headers: { "X-Hub-Signature-256": await sign(body, WEBHOOK_SECRET), "X-GitHub-Event": "release" },
+      }),
+      minimalEnv(makeMockHubStub(webhook)),
+      ctx,
+    );
+    await waitOnExecutionContext(ctx);
+    return fetchSpy.mock.calls
+      .filter((c) => String(c[0]).startsWith(webhook))
+      .map((c) => JSON.parse(c[1]!.body as string));
+  }
+
+  it("公開の記録の Release で、版とストアへのリンクを 1 件送る", async () => {
+    const sent = await sentFor("published", "ippoan/AlcoholChecker", "employee-v0.1.61");
+    expect(sent).toHaveLength(1);
+    const embed = sent[0].embeds[0];
+    expect(embed.title).toBe("📱 一歩庵社員アプリ 0.1.61 が公開されました");
+    expect(embed.url).toContain("id=org.ippoan.employee");
+    expect(embed.timestamp).toBe("2026-12-30T01:17:00Z");
+  });
+
+  // GitHub は 1 つの Release で created / prereleased / published を別々に送る
+  it.each([
+    ["prereleased", "ippoan/AlcoholChecker", "employee-v0.1.61"],
+    ["deleted", "ippoan/AlcoholChecker", "employee-v0.1.61"],
+    ["published", "ippoan/AlcoholChecker", "v1.4.36+79"],
+    ["published", "ippoan/foo", "employee-v0.1.61"],
+  ])("%s %s %s では送らない", async (action, repo, tag) => {
+    expect(await sentFor(action, repo, tag)).toEqual([]);
+  });
+});

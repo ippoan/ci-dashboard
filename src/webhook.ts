@@ -21,7 +21,7 @@ import {
 } from "./release-cache";
 import { applyPullRequestEvent } from "./pr-map-cache";
 import { applyDraftPrEvent } from "./draft-prs";
-import { notifyDiscordPrClosed, notifyDiscordCiFailed } from "./discord";
+import { notifyDiscordPrClosed, notifyDiscordCiFailed, notifyDiscordStorePublished, storeVersion } from "./discord";
 import { isAutoTagRepo } from "./auto-tag";
 import { dispatchTagRelease } from "./tag-release";
 import { dispatchCodeSearchIndex, INDEX_REPO } from "./code-search-dispatch";
@@ -170,6 +170,7 @@ interface ReleaseWebhookPayload {
   release: {
     tag_name: string;
     id: number;
+    published_at?: string | null;
   };
   repository: { full_name: string };
 }
@@ -851,6 +852,19 @@ async function processWebhookEvent(
     const [owner, name] = payload.repository.full_name.split("/");
     if (owner && name) {
       await invalidateRepoTags(env.CI_STATUS, owner, name);
+    }
+    // 社員アプリが Google Play で公開された知らせ (Refs #534)
+    const version = payload.action === "published"
+      ? storeVersion(payload.repository.full_name, payload.release.tag_name)
+      : null;
+    if (version) {
+      const botToken = env.DISCORD_BOT_TOKEN
+        ? await env.DISCORD_BOT_TOKEN.get().catch(() => null)
+        : null;
+      await notifyDiscordStorePublished(hub, env.CI_STATUS, botToken, {
+        version,
+        publishedAt: payload.release.published_at ?? new Date().toISOString(),
+      });
     }
     return;
   }
