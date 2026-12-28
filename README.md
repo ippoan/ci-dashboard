@@ -92,10 +92,13 @@ npm run typecheck    # tsc --noEmit
 
 | env | name | trigger | route |
 |---|---|---|---|
-| staging (live) | `ci-dashboard-staging` | PR (non-draft) / main push | `ci-dashboard.ippoan.org` (Custom Domain) |
+| staging (live) | `ci-dashboard-staging` | PR (non-draft) | `ci-dashboard.ippoan.org` (Custom Domain) |
 | production | `ci-dashboard` | `v*` tag push | (未割当) |
 
 PR を上げると `frontend-ci.yml` 経由で staging に auto-deploy される。
+
+★ **下書きの PR では deploy されない。** 下書きのまま CI が通った PR を ready にしてすぐ merge すると、main の
+CI も deploy を飛ばすので、変更が本番に出ない。ready にした後の CI (`Deploy Staging`) が成功してから merge する。
 
 ## デプロイ
 
