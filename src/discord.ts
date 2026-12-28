@@ -367,3 +367,44 @@ export async function notifyDiscordFlipped(
     { repo: input.repo, tag: input.tag },
   );
 }
+
+const STORE_REPO = "ippoan/AlcoholChecker";
+const STORE_PAGE = "https://play.google.com/store/apps/details?id=org.ippoan.employee&hl=ja&gl=JP";
+
+/** 社員アプリの公開の記録 (AlcoholChecker の employee-store-record.yml が、ストアの版が
+ *  変わると作る Release `employee-v<版>`) なら版、それ以外は null (Refs #534)。 */
+export function storeVersion(repo: string, tag: string): string | null {
+  if (repo !== STORE_REPO) return null;
+  return /^employee-v(\d+\.\d+\.\d+)$/.exec(tag)?.[1] ?? null;
+}
+
+export interface StorePublishedInput {
+  version: string;
+  /** ISO timestamp。Release の `published_at` (公開を確認した時刻)。 */
+  publishedAt: string;
+}
+
+/** 社員アプリが Google Play で公開された通知 (Refs #534)。送信先と 404 lazy heal は
+ *  PR close / CI fail と共通。 */
+export async function notifyDiscordStorePublished(
+  hub: DurableObjectStub,
+  kv: KVNamespace | null,
+  botToken: string | null,
+  input: StorePublishedInput,
+): Promise<void> {
+  await sendDiscordPayload(
+    hub, kv, botToken,
+    {
+      embeds: [{
+        title: `📱 一歩庵社員アプリ ${input.version} が公開されました`,
+        url: STORE_PAGE,
+        description: `[変更の元](https://github.com/${STORE_REPO}/releases/tag/employee-v${input.version})`,
+        color: COLOR_FLIPPED,
+        fields: [{ name: "版", value: input.version, inline: true }],
+        timestamp: input.publishedAt,
+      }],
+    },
+    "discord-store-published-notify-failed",
+    { version: input.version },
+  );
+}
